@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v2.12.0 (2026-10-03)
+
+### Features
+
+- Update local repo make test to reliably run against stable. Add console error log checker which is
+  auto scenario failure unless opted out.
+  ([`a835206`](https://github.com/Lint-Free-Technology/ha-testcontainer/commit/a835206cb9b4497cc0768b7b14c8852630f207cd))
+
+
 ## v2.11.0 (2026-09-21)
 
 ### Features
