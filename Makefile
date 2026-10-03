@@ -1,4 +1,4 @@
-.PHONY: setup fetch-plugin list-releases list-plugin-releases install test test-visual test-smoke update-snapshots up down clean ha-tests ha-tests-visual ha-tests-update-snapshots ha-tests-doc-audit ha-tests-up
+.PHONY: setup fetch-plugin list-releases list-plugin-releases install test test-visual test-versions update-snapshots up down clean ha-tests ha-tests-visual ha-tests-update-snapshots ha-tests-doc-audit ha-tests-up
 
 PYTHON ?= python3
 
@@ -65,20 +65,20 @@ install:
 	fi
 
 # ---------------------------------------------------------------------------
-# Tests (ha-testcontainer's own unit/smoke tests)
+# Tests (ha-testcontainer's own unit, stable-integration, and visual tests)
 # ---------------------------------------------------------------------------
 
-## Run all unit/integration tests (no browser)
+## Run unit tests and one stable Home Assistant integration container (no browser)
 test:
-	pytest tests/ -v --ignore=tests/visual
+	pytest tests/ -v -m "not version_matrix" --ignore=tests/visual
 
 ## Run visual (Playwright) tests — requires setup + install
 test-visual:
 	pytest tests/visual/ -v
 
-## Run version smoke tests (pulls stable, beta, dev images — slow)
-test-smoke:
-	pytest tests/test_container.py -v -m version_smoke
+## Run the Home Assistant version matrix (stable, beta, dev; slow)
+test-versions:
+	pytest tests/test_container.py -v -m version_matrix
 
 ## Refresh all visual baselines (overwrite existing PNGs)
 update-snapshots:

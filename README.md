@@ -197,7 +197,7 @@ import pytest
 from playwright.sync_api import Page
 from ha_testcontainer.visual.scenario_runner import (
     load_all_scenarios, push_scenario, goto_scenario,
-    run_interactions, run_assertions, clear_scenario,
+    run_interactions, run_assertions, clear_scenario, fail_on_console_errors,
 )
 
 _ALL = load_all_scenarios()
@@ -205,13 +205,14 @@ _ALL = load_all_scenarios()
 @pytest.mark.parametrize("scenario_id", [s["id"] for s in _ALL])
 def test_scenario(scenario_id, ha, ha_page: Page, ha_url, ha_lovelace_url_path):
     scenario = next(s for s in _ALL if s["id"] == scenario_id)
-    push_scenario(ha, ha_lovelace_url_path, scenario)
-    try:
-        goto_scenario(ha_page, ha_url, ha_lovelace_url_path, scenario["view_path"])
-        run_interactions(ha_page, scenario, ha=ha)
-        run_assertions(ha_page, scenario)
-    finally:
-        clear_scenario(ha, ha_lovelace_url_path)
+    with fail_on_console_errors(ha_page, scenario):
+        push_scenario(ha, ha_lovelace_url_path, scenario)
+        try:
+            goto_scenario(ha_page, ha_url, ha_lovelace_url_path, scenario["view_path"])
+            run_interactions(ha_page, scenario, ha=ha)
+            run_assertions(ha_page, scenario)
+        finally:
+            clear_scenario(ha, ha_lovelace_url_path)
 ```
 
 ---
@@ -381,7 +382,7 @@ configuration needed.
 
 ## Testing
 
-The test suite has three tiers:
+The test suite has three standard tiers, plus an optional version matrix:
 
 ### Tier 1 — Unit tests (no Docker required)
 
@@ -400,10 +401,11 @@ make install
 make test
 ```
 
-`make test` runs **all** non-browser tests, including both unit and
-integration tests, skipping the visual tier.
+`make test` runs the unit tests and the integration suite against one
+**stable** Home Assistant container. It skips browser tests and the optional
+version matrix.
 
-### Tier 2 — Integration tests (Docker required)
+### Tier 2 — Stable integration tests (Docker required)
 
 These start a real Home Assistant container and exercise the full lifecycle
 (onboarding, REST API, demo entities, Lovelace push):
@@ -449,15 +451,15 @@ Visual tests open a Chromium browser, log in to the running HA instance, and
 compare screenshots against committed baselines.  Baselines are stored in the
 **consumer's own repository** — see [Snapshot-based visual testing](#snapshot-based-visual-testing).
 
-### Version smoke tests (slow, optional)
+### Home Assistant version matrix (slow, optional)
 
 These pull the `stable`, `beta`, and `dev` images in sequence and verify that
 the container starts for each:
 
 ```bash
-pytest tests/test_container.py -v -m version_smoke
+pytest tests/test_container.py -v -m version_matrix
 # or:
-make test-smoke
+make test-versions
 ```
 
 They are skipped by default to avoid pulling large images on every run.

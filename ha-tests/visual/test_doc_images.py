@@ -37,6 +37,7 @@ from ha_testcontainer.visual.scenario_runner import (
     capture_doc_animation,
     capture_doc_image,
     clear_scenario,
+    fail_on_console_errors,
     goto_scenario,
     load_all_doc_image_scenarios,
     push_scenario,
@@ -83,18 +84,19 @@ def test_doc_image(
     scenario = _DOC_SCENARIO_MAP[scenario_id]
     theme = scenario.get("theme")
 
-    push_scenario(ha, ha_lovelace_url_path, scenario)
-    if theme:
-        set_theme(ha, theme)
-
-    try:
-        run_interactions(ha_page, scenario, ha=ha, key="setup")
-        goto_scenario(ha_page, ha_url, ha_lovelace_url_path, scenario["view_path"])
-        run_interactions(ha_page, scenario, ha=ha)
-        capture_doc_image(ha_page, scenario, ha=ha)
-        capture_doc_animation(ha_page, scenario, ha=ha)
-    finally:
-        run_interactions(ha_page, scenario, ha=ha, key="teardown")
+    with fail_on_console_errors(ha_page, scenario):
+        push_scenario(ha, ha_lovelace_url_path, scenario)
         if theme:
-            reset_theme(ha)
-        clear_scenario(ha, ha_lovelace_url_path)
+            set_theme(ha, theme)
+
+        try:
+            run_interactions(ha_page, scenario, ha=ha, key="setup")
+            goto_scenario(ha_page, ha_url, ha_lovelace_url_path, scenario["view_path"])
+            run_interactions(ha_page, scenario, ha=ha)
+            capture_doc_image(ha_page, scenario, ha=ha)
+            capture_doc_animation(ha_page, scenario, ha=ha)
+        finally:
+            run_interactions(ha_page, scenario, ha=ha, key="teardown")
+            if theme:
+                reset_theme(ha)
+            clear_scenario(ha, ha_lovelace_url_path)

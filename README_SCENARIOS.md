@@ -115,6 +115,19 @@ Each scenario must have **exactly one** of the following top-level keys:
 `view_path:` is required in all three cases so the runner knows which URL to
 navigate to.
 
+### Console errors
+
+Scenario tests fail if the browser emits a console error during the scenario,
+including navigation, interactions, assertions, teardown, and documentation
+capture. When a scenario deliberately triggers a known browser error, opt out
+for that whole scenario with:
+
+```yaml
+ignore_console_errors: true
+```
+
+Use this sparingly: it disables console-error checking for the entire scenario.
+
 ### Single card
 
 ```yaml

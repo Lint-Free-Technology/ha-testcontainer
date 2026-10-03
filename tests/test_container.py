@@ -38,19 +38,21 @@ class TestContainerStartup:
         assert ha_token and len(ha_token) > 10
 
 
-class TestVersionVariants:
-    """Parametrised smoke-test: container can be started for each version type.
+class TestVersionMatrix:
+    """Parametrised version matrix: container can start for each supported tag.
 
     These tests are *skipped* by default (they pull large Docker images).
-    Run them explicitly with:  pytest -m version_smoke
+    Run them explicitly with:  pytest -m version_matrix
     """
 
-    @pytest.mark.version_smoke
+    @pytest.mark.version_matrix
     @pytest.mark.parametrize("version", [HAVersion.STABLE, HAVersion.BETA, HAVersion.DEV])
-    def test_starts_for_version(self, version: str, ha_config_path, ha_custom_components_path):
+    def test_starts_for_version(
+        self, version: str, isolated_ha_config_path, ha_custom_components_path
+    ):
         with HATestContainer(
             version=version,
-            config_path=ha_config_path,
+            config_path=isolated_ha_config_path,
             custom_components_path=ha_custom_components_path,
         ) as container:
             resp = requests.get(
@@ -94,4 +96,3 @@ class TestStorageDashboard:
         result = ha._ws_call({"id": 1, "type": "lovelace/config"})
         assert result.get("success") is True
         assert result.get("result", {}).get("title") == "Test"
-

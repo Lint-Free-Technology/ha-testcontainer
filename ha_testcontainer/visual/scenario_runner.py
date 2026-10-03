@@ -550,9 +550,10 @@ import os
 import shutil
 import tarfile
 from collections.abc import Callable
+from contextlib import contextmanager
 from itertools import chain
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import yaml
 from ha_testcontainer import HATestContainer
@@ -606,6 +607,38 @@ MP4_LOSSY_THRESHOLD: int = 12
 
 _interaction_extensions: dict[str, Callable] = {}
 _assertion_extensions: dict[str, Callable] = {}
+
+
+@contextmanager
+def fail_on_console_errors(page: Page, scenario: dict[str, Any]) -> Iterator[None]:
+    """Fail a scenario when its page emits a browser console error.
+
+    Wrap the complete scenario lifecycle with this context manager so errors
+    emitted during navigation, interactions, assertions, or document capture
+    are reported.  Set the scenario's top-level
+    ``ignore_console_errors: true`` flag to opt out when an error is expected.
+
+    A pre-existing exception from the scenario is preserved rather than being
+    replaced by a console-error failure.
+    """
+    errors: list[str] = []
+
+    def collect_error(message: Any) -> None:
+        if message.type == "error":
+            errors.append(message.text)
+
+    page.on("console", collect_error)
+    try:
+        yield
+    finally:
+        page.remove_listener("console", collect_error)
+
+    if errors and not scenario.get("ignore_console_errors", False):
+        scenario_id = scenario.get("id", "<unnamed>")
+        details = "\n".join(f"  - {error}" for error in errors)
+        raise AssertionError(
+            f"Scenario {scenario_id!r} emitted browser console error(s):\n{details}"
+        )
 
 
 # Keep built-in assertion names in one place so they can be recognised when

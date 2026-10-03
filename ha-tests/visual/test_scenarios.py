@@ -26,6 +26,7 @@ from playwright.sync_api import Page
 
 from ha_testcontainer.visual.scenario_runner import (
     clear_scenario,
+    fail_on_console_errors,
     goto_scenario,
     load_all_scenarios,
     push_scenario,
@@ -67,17 +68,18 @@ def test_scenario(
     scenario = _SCENARIO_MAP[scenario_id]
     theme = scenario.get("theme")
 
-    push_scenario(ha, ha_lovelace_url_path, scenario)
-    if theme:
-        set_theme(ha, theme)
-
-    try:
-        run_interactions(ha_page, scenario, ha=ha, key="setup")
-        goto_scenario(ha_page, ha_url, ha_lovelace_url_path, scenario["view_path"])
-        run_interactions(ha_page, scenario, ha=ha)
-        run_assertions(ha_page, scenario)
-    finally:
-        run_interactions(ha_page, scenario, ha=ha, key="teardown")
+    with fail_on_console_errors(ha_page, scenario):
+        push_scenario(ha, ha_lovelace_url_path, scenario)
         if theme:
-            reset_theme(ha)
-        clear_scenario(ha, ha_lovelace_url_path)
+            set_theme(ha, theme)
+
+        try:
+            run_interactions(ha_page, scenario, ha=ha, key="setup")
+            goto_scenario(ha_page, ha_url, ha_lovelace_url_path, scenario["view_path"])
+            run_interactions(ha_page, scenario, ha=ha)
+            run_assertions(ha_page, scenario)
+        finally:
+            run_interactions(ha_page, scenario, ha=ha, key="teardown")
+            if theme:
+                reset_theme(ha)
+            clear_scenario(ha, ha_lovelace_url_path)

@@ -123,9 +123,19 @@ class HATestContainer(DockerContainer):
 
     def start(self) -> "HATestContainer":
         """Start the container and complete onboarding."""
-        super().start()
-        self._wait_for_ha()
-        self._perform_onboarding()
+        try:
+            super().start()
+            self._wait_for_ha()
+            self._perform_onboarding()
+        except BaseException:
+            # A fixture that fails before its ``yield`` never runs its normal
+            # teardown.  Stop the container here so a failed startup cannot
+            # leave HA running or retain its config-directory lock.
+            try:
+                self.stop()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
         return self
 
     def get_url(self) -> str:
@@ -290,6 +300,11 @@ class HATestContainer(DockerContainer):
                 if resp.status_code == 200:
                     steps = resp.json()
                     return any(not s.get("done", False) for s in steps)
+                if resp.status_code == 404:
+                    # Recent HA versions do not register the onboarding routes
+                    # once onboarding is complete.  A running instance with no
+                    # overview endpoint is therefore already onboarded.
+                    return False
             except requests.exceptions.RequestException as exc:
                 last_exc = exc
             time.sleep(1)
@@ -387,7 +402,11 @@ class HATestContainer(DockerContainer):
         # Submit credentials.
         cred_resp = requests.post(
             f"{base_url}/auth/login_flow/{flow_id}",
-            json={"username": self._username, "password": self._password},
+            json={
+                "client_id": client_id,
+                "username": self._username,
+                "password": self._password,
+            },
             timeout=15,
         )
         cred_resp.raise_for_status()
@@ -474,7 +493,9 @@ class HATestContainer(DockerContainer):
                         "id": 1,
                         "type": "auth/long_lived_access_token",
                         "client_name": "ha-testcontainer",
-                        "lifespan": 3650,
+                        # HA's WebSocket API documents a maximum one-year
+                        # lifespan for long-lived access tokens.
+                        "lifespan": 365,
                     }
                 )
             )

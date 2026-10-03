@@ -49,9 +49,9 @@ ha_testcontainer = "ha_testcontainer.pytest_plugin"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-v"
+addopts = "-v -m 'not version_matrix'"
 markers = [
-    "version_smoke: slow smoke tests that pull stable/beta/dev Docker images (deselected by default)",
+    "version_matrix: slow Home Assistant version-matrix tests (stable, beta, dev; deselected by default)",
 ]
 
 [tool.setuptools.packages.find]

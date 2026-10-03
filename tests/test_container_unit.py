@@ -242,6 +242,20 @@ class TestPushLovelaceConfig:
 class TestContainerStartupUnit:
     """Unit tests for container startup and onboarding state detection."""
 
+    def test_start_stops_container_when_onboarding_fails(self, container: HATestContainer):
+        """A startup failure must not leave a fixture-owned container running."""
+        container.stop = MagicMock()
+
+        with (
+            patch.object(DockerContainer, "start"),
+            patch.object(container, "_wait_for_ha"),
+            patch.object(container, "_perform_onboarding", side_effect=RuntimeError("onboarding failed")),
+            pytest.raises(RuntimeError, match="onboarding failed"),
+        ):
+            container.start()
+
+        container.stop.assert_called_once()
+
     @patch("ha_testcontainer.container.LogMessageWaitStrategy")
     @patch("ha_testcontainer.container.requests.get")
     @patch("ha_testcontainer.container.time.sleep")
@@ -342,6 +356,47 @@ class TestContainerStartupUnit:
 
     @patch("ha_testcontainer.container.requests.get")
     @patch("ha_testcontainer.container.time.sleep")
+    def test_missing_onboarding_endpoint_means_already_onboarded(
+        self, mock_sleep, mock_get, container: HATestContainer
+    ):
+        """Recent HA versions remove the onboarding endpoint once setup is complete."""
+        container.get_url = MagicMock(return_value="http://localhost:8123")
+
+        mock_response = MagicMock()
+        mock_response.status_code = 404
+        mock_get.return_value = mock_response
+
+        assert container._needs_onboarding() is False
+        mock_sleep.assert_not_called()
+
+    def test_password_login_sends_client_id_with_credentials(self, container: HATestContainer):
+        """HA requires client_id in the credential-submission request."""
+        container.get_url = MagicMock(return_value="http://localhost:8123")
+
+        flow_response = MagicMock()
+        flow_response.json.return_value = {"flow_id": "flow-id"}
+        credential_response = MagicMock()
+        credential_response.json.return_value = {"result": "auth-code"}
+        token_response = MagicMock()
+        token_response.json.return_value = {"access_token": "short-lived-token"}
+
+        with (
+            patch(
+                "ha_testcontainer.container.requests.post",
+                side_effect=[flow_response, credential_response, token_response],
+            ) as post,
+            patch.object(container, "_mint_long_lived_token", return_value="long-lived-token"),
+        ):
+            assert container._password_login() == "long-lived-token"
+
+        assert post.call_args_list[1].kwargs["json"] == {
+            "client_id": "http://localhost:8123/",
+            "username": "testadmin",
+            "password": "testpassword123",
+        }
+
+    @patch("ha_testcontainer.container.requests.get")
+    @patch("ha_testcontainer.container.time.sleep")
     @patch("ha_testcontainer.container.time.monotonic")
     def test_needs_onboarding_failure_raises_runtime_error(
         self, mock_monotonic, mock_sleep, mock_get, container: HATestContainer
@@ -354,4 +409,3 @@ class TestContainerStartupUnit:
 
         with pytest.raises(RuntimeError, match="Could not determine Home Assistant onboarding state"):
             container._needs_onboarding()
-

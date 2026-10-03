@@ -22,6 +22,7 @@ HA_CUSTOM_COMPONENTS_PATH
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -36,6 +37,35 @@ REPO_ROOT = Path(__file__).parent.parent
 HA_CONFIG_DIR = REPO_ROOT / "ha-config"
 CUSTOM_COMPONENTS_DIR = REPO_ROOT / "custom_components"
 
+# Runtime files must never be copied from the template config.  In particular,
+# copied auth storage would retain previously issued long-lived tokens and make
+# a later test run fail before its fixture can start.
+_RUNTIME_CONFIG_PATTERNS = (
+    ".storage",
+    ".HA_VERSION",
+    ".ha_run.lock",
+    "known_devices.yaml",
+    "home-assistant.log",
+    "home-assistant.log.*",
+    "home-assistant_v2.db*",
+    "tts",
+    ".cloud",
+    "blueprints",
+)
+
+
+def _copy_config_template(source: Path, destination: Path) -> Path:
+    """Copy static HA config into an isolated, writable test directory."""
+    if source.exists():
+        shutil.copytree(
+            source,
+            destination,
+            ignore=shutil.ignore_patterns(*_RUNTIME_CONFIG_PATTERNS),
+        )
+    else:
+        destination.mkdir()
+    return destination
+
 
 # ---------------------------------------------------------------------------
 # Session-scoped HA container
@@ -48,8 +78,21 @@ def ha_version() -> str:
 
 
 @pytest.fixture(scope="session")
-def ha_config_path() -> Path:
+def ha_config_template_path() -> Path:
     return Path(os.environ.get("HA_CONFIG_PATH", str(HA_CONFIG_DIR)))
+
+
+@pytest.fixture(scope="session")
+def ha_config_path(tmp_path_factory, ha_config_template_path: Path) -> Path:
+    """Return a clean per-session copy of the HA configuration template."""
+    destination = tmp_path_factory.mktemp("ha-state") / "config"
+    return _copy_config_template(ha_config_template_path, destination)
+
+
+@pytest.fixture()
+def isolated_ha_config_path(tmp_path: Path, ha_config_template_path: Path) -> Path:
+    """Return a clean config copy for one independent container test."""
+    return _copy_config_template(ha_config_template_path, tmp_path / "config")
 
 
 @pytest.fixture(scope="session")
@@ -61,8 +104,8 @@ def ha_custom_components_path() -> Path:
 def ha(ha_version: str, ha_config_path: Path, ha_custom_components_path: Path):
     """Session-scoped HATestContainer.
 
-    Mounts ``ha-config/`` as ``/config`` and ``custom_components/`` as
-    ``/config/custom_components``.
+    Mounts an isolated copy of ``ha-config/`` as ``/config`` and
+    ``custom_components/`` as ``/config/custom_components``.
 
     Populate ``custom_components/`` before running tests by using the fetch
     script for any component you want to test, e.g.::

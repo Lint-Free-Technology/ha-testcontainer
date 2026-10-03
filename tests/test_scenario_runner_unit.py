@@ -26,6 +26,47 @@ def _make_page() -> MagicMock:
     return MagicMock()
 
 
+class TestConsoleErrorTracking:
+    """Scenario-level browser console error handling."""
+
+    def test_fails_with_collected_console_errors(self):
+        page = _make_page()
+
+        with pytest.raises(AssertionError, match=r"(?s)example.*Unexpected token"):
+            with sr.fail_on_console_errors(page, {"id": "example"}):
+                listener = page.on.call_args.args[1]
+                message = MagicMock()
+                message.type = "error"
+                message.text = "Unexpected token"
+                listener(message)
+
+        page.remove_listener.assert_called_once_with("console", listener)
+
+    def test_ignore_console_errors_opt_out(self):
+        page = _make_page()
+
+        with sr.fail_on_console_errors(
+            page, {"id": "expected-error", "ignore_console_errors": True}
+        ):
+            listener = page.on.call_args.args[1]
+            message = MagicMock()
+            message.type = "error"
+            message.text = "Expected test-only error"
+            listener(message)
+
+    def test_preserves_the_scenario_failure(self):
+        page = _make_page()
+
+        with pytest.raises(RuntimeError, match="scenario failed"):
+            with sr.fail_on_console_errors(page, {"id": "example"}):
+                listener = page.on.call_args.args[1]
+                message = MagicMock()
+                message.type = "error"
+                message.text = "Unexpected token"
+                listener(message)
+                raise RuntimeError("scenario failed")
+
+
 class TestObjectPropertyAssertions:
     """Object-property assertion dispatch and missing-path handling."""
 
