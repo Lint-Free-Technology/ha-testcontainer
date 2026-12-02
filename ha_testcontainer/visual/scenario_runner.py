@@ -93,6 +93,12 @@ click
             selector: ha-tile-icon
             settle_ms: 3000
 
+websocket_request
+    Send a single WebSocket command using the scenario or step user. Expects
+    success by default; ``expect:`` can specify ``success``, an exact
+    ``error_code`` for failures, and response ``fields`` by dot-separated path.
+    A new connection is used for each request; subscriptions are not supported.
+
 ha_service
     Call a Home Assistant service via the REST API.  Useful for putting an
     entity into a known state before navigation or interaction.  Requires the
@@ -1080,7 +1086,7 @@ def run_interactions(
     an ``assertions:`` list to group assertions, or add an ``assertions:``
     list to an interaction to run checks immediately afterwards.
 
-    Pass the HA container as *ha* when any ``ha_service``,
+    Pass the HA container as *ha* when any ``websocket_request``, ``ha_service``,
     ``device_registry_update``, ``clear_demo_geo_locations``,
     ``write_config_file``, or any
     consumer-registered interaction types that require the container are
@@ -1119,6 +1125,10 @@ def run_interactions(
             _perform_click(page, interaction)
         elif itype == "input_text":
             _perform_input_text(page, interaction)
+        elif itype == "websocket_request":
+            if step_ha is None:
+                raise ValueError("websocket_request interaction requires ha= to run_interactions()")
+            _perform_websocket_request(step_ha, interaction)
         elif itype == "ha_service":
             if ha is None:
                 raise ValueError(
@@ -1171,6 +1181,51 @@ def run_interactions(
 
         if "assertions" in interaction:
             _run_inline_assertions(page, interaction)
+
+
+def _perform_websocket_request(ha: HATestContainer, interaction: dict[str, Any]) -> None:
+    """Execute one WebSocket command and check the complete expected outcome."""
+    command = interaction.get("command")
+    if not isinstance(command, dict) or not isinstance(command.get("type"), str) or not command["type"]:
+        raise ValueError("websocket_request requires a command mapping with a type")
+    command = dict(command)
+    command.setdefault("id", 1)
+    if type(command["id"]) is not int or command["id"] < 1:
+        raise ValueError("websocket_request command id must be a positive integer")
+    expected = interaction.get("expect", {})
+    if not isinstance(expected, dict) or set(expected) - {"success", "error_code", "fields"}:
+        raise ValueError("websocket_request expect must contain only success, error_code and fields")
+    success = expected.get("success", True)
+    if type(success) is not bool:
+        raise ValueError("websocket_request expect.success must be a boolean")
+    error_code = expected.get("error_code")
+    if "error_code" in expected and (success or not isinstance(error_code, str) or not error_code):
+        raise ValueError("websocket_request error_code requires success: false and a non-empty code")
+    fields = expected.get("fields", {})
+    if not isinstance(fields, dict) or any(not isinstance(path, str) or not path for path in fields):
+        raise ValueError("websocket_request expect.fields must map response paths to expected values")
+
+    response = ha._ws_call(command)
+    if not isinstance(response, dict) or response.get("type") != "result" or response.get("id") != command["id"]:
+        raise AssertionError(f"Unexpected websocket response for {command['type']!r}: {response!r}")
+    if response.get("success") is not success:
+        raise AssertionError(f"Websocket success expected {success!r}, got {response!r}")
+    if error_code is not None:
+        error = response.get("error")
+        actual_code = error.get("code") if isinstance(error, dict) else None
+        if actual_code != error_code:
+            raise AssertionError(f"Websocket error code expected {error_code!r}, got {actual_code!r}")
+    for path, expected_value in fields.items():
+        value: Any = response
+        for part in path.split("."):
+            if isinstance(value, dict) and part in value:
+                value = value[part]
+            elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+                value = value[int(part)]
+            else:
+                raise AssertionError(f"Websocket response has no field {path!r}: {response!r}")
+        if type(value) is not type(expected_value) or value != expected_value:
+            raise AssertionError(f"Websocket field {path!r} expected {expected_value!r}, got {value!r}")
 
 
 def _run_inline_assertions(page: Page, step: dict[str, Any]) -> None:

@@ -841,3 +841,44 @@ def test_interactions_resolve_scenario_and_step_api_users():
 def test_non_admin_requires_identity_resolver():
     with pytest.raises(ValueError, match="ha_scenario_page"):
         sr.run_interactions(MagicMock(), {"user": "user", "interactions": [{"type": "wait"}]})
+
+
+def test_websocket_request_checks_identity_and_response_fields():
+    admin, user = MagicMock(), MagicMock()
+    user._ws_call.return_value = {"id": 1, "type": "result", "success": False,
+                                  "error": {"code": "unauthorized", "message": "Denied"}}
+    scenario = {"_resolve_user": {"admin": admin, "user": user}.__getitem__,
+                "interactions": [{"type": "websocket_request", "user": "user",
+                                  "command": {"type": "example/admin_action"},
+                                  "expect": {"success": False, "error_code": "unauthorized",
+                                             "fields": {"error.message": "Denied"}}}]}
+    sr.run_interactions(MagicMock(), scenario, ha=admin)
+    user._ws_call.assert_called_once_with({"id": 1, "type": "example/admin_action"})
+    admin._ws_call.assert_not_called()
+    assert "id" not in scenario["interactions"][0]["command"]
+
+
+@pytest.mark.parametrize("response", [
+    {"id": 1, "type": "result", "success": True, "result": None},
+    {"id": 1, "type": "result", "success": False, "error": {"code": "unknown_command"}},
+    {"id": 1, "type": "result", "success": False},
+    {"id": 2, "type": "result", "success": False, "error": {"code": "unauthorized"}},
+])
+def test_websocket_request_rejects_unexpected_responses(response):
+    ha = MagicMock()
+    ha._ws_call.return_value = response
+    scenario = {"interactions": [{"type": "websocket_request", "command": {"type": "example/action"},
+                                  "expect": {"success": False, "error_code": "unauthorized"}}]}
+    with pytest.raises(AssertionError):
+        sr.run_interactions(MagicMock(), scenario, ha=ha)
+
+
+def test_websocket_request_defaults_to_success_and_requires_fields():
+    ha = MagicMock()
+    ha._ws_call.return_value = {"id": 1, "type": "result", "success": True, "result": {"items": [42]}}
+    interaction = {"type": "websocket_request", "command": {"type": "example/action"},
+                   "expect": {"fields": {"result.items.0": 42}}}
+    sr.run_interactions(MagicMock(), {"interactions": [interaction]}, ha=ha)
+    interaction["expect"]["fields"] = {"result.missing": None}
+    with pytest.raises(AssertionError, match="no field"):
+        sr.run_interactions(MagicMock(), {"interactions": [interaction]}, ha=ha)

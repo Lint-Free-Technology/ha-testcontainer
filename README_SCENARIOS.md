@@ -317,6 +317,37 @@ step selects `user`.
 
 ## Interactions reference
 
+### WebSocket requests
+
+Use `websocket_request` for a single request and result, authenticated as the
+scenario user or the step's `user` override. The runner assigns command `id: 1`
+when omitted and expects success by default. To test a denial, specify both
+`success: false` and the exact `error_code`; a different error fails the step.
+`fields` optionally checks exact values by dot-separated paths in the full
+response; numeric path components select list elements. Missing fields fail.
+
+```yaml
+interactions:
+  - type: websocket_request
+    user: user
+    command:
+      type: config/auth/list
+    expect:
+      success: false
+      error_code: unauthorized
+      fields:
+        error.code: unauthorized
+  - type: websocket_request
+    user: admin
+    command:
+      type: config/auth/list
+    expect:
+      success: true
+```
+
+Each request uses a new connection. This interaction does not support
+subscriptions or follow-up events on a persistent connection.
+
 ### Inline assertions — verify intermediate states
 
 Place any assertion type directly in `interactions:` to run it at that exact
