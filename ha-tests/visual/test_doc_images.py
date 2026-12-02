@@ -64,7 +64,7 @@ _DOC_SCENARIO_MAP = {s["id"]: s for s in _DOC_SCENARIOS}
 def test_doc_image(
     scenario_id: str,
     ha: HATestContainer,
-    ha_page: Page,
+    ha_scenario_page,
     ha_url: str,
     ha_lovelace_url_path: str,
 ) -> None:
@@ -84,7 +84,7 @@ def test_doc_image(
     scenario = _DOC_SCENARIO_MAP[scenario_id]
     theme = scenario.get("theme")
 
-    with fail_on_console_errors(ha_page, scenario):
+    with ha_scenario_page(scenario) as ha_page, fail_on_console_errors(ha_page, scenario):
         push_scenario(ha, ha_lovelace_url_path, scenario)
         if theme:
             set_theme(ha, theme)

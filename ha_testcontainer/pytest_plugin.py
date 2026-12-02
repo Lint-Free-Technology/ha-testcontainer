@@ -29,6 +29,8 @@ HA_VERSION
     Docker image tag (default: ``stable``).
 HA_URL + HA_TOKEN
     When both are set, connect to a pre-running instance instead of starting Docker.
+HA_USER_USERNAME + HA_USER_TOKEN
+    Use an existing non-admin user for scenarios instead of creating one.
 HA_CONFIG_PATH
     Host directory to mount as ``/config``.  When unset the container's built-in
     config is used (HA will start with demo data only).
@@ -58,6 +60,8 @@ import json
 import os
 import shutil
 import threading
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -419,3 +423,90 @@ def ha_page(ha_browser_context):
     page: Page = ha_browser_context.new_page()
     yield page
     page.close()
+
+
+@pytest.fixture(scope="session")
+def ha_user_client(ha):
+    """Lazily use a supplied non-admin identity or create a temporary one."""
+    client = None
+    user_id = None
+
+    def get_client():
+        nonlocal client, user_id
+        if client is not None:
+            return client
+        supplied_username = os.environ.get("HA_USER_USERNAME", "").strip()
+        supplied_token = os.environ.get("HA_USER_TOKEN", "").strip()
+        if bool(supplied_username) != bool(supplied_token):
+            raise ValueError("Set both HA_USER_USERNAME and HA_USER_TOKEN for an existing scenario user")
+        if supplied_token:
+            supplied_client = _ExternalHA(ha.get_url(), supplied_token)
+            current = supplied_client._ws_call({"id": 1, "type": "auth/current_user"})
+            if not current.get("success") or not isinstance(current.get("result"), dict):
+                raise RuntimeError("Could not determine the supplied scenario user")
+            users = ha._ws_call({"id": 1, "type": "config/auth/list"})
+            if not users.get("success") or not isinstance(users.get("result"), list):
+                raise RuntimeError("Could not verify the supplied scenario user")
+            user = next((entry for entry in users["result"]
+                         if entry.get("id") == current["result"].get("id")), None)
+            if user is None or user.get("username") != supplied_username:
+                raise ValueError("HA_USER_USERNAME does not match the user for HA_USER_TOKEN")
+            if not user.get("is_active") or user.get("is_owner") or "system-admin" in user.get("group_ids", []):
+                raise ValueError("The supplied scenario user must be active and non-admin")
+            client = supplied_client
+            return client
+        username = "ha_test_" + uuid.uuid4().hex
+        password = uuid.uuid4().hex
+        result = ha._ws_call({"id": 1, "type": "config/auth/create",
+                              "name": username, "group_ids": ["system-users"]})
+        if not result.get("success"):
+            raise RuntimeError(f"Could not create scenario user: {result}")
+        user_id = result["result"]["user"]["id"]
+        result = ha._ws_call({"id": 1, "type": "config/auth_provider/homeassistant/create",
+                              "user_id": user_id, "username": username, "password": password})
+        if not result.get("success"):
+            raise RuntimeError(f"Could not create scenario user credentials: {result}")
+        login = _ExternalHA(ha.get_url(), "")
+        login._username, login._password = username, password
+        login._mint_long_lived_token = lambda token: HATestContainer._mint_long_lived_token(login, token)
+        token = HATestContainer._password_login(login)
+        client = _ExternalHA(ha.get_url(), token)
+        return client
+
+    yield get_client
+    if user_id is not None:
+        result = ha._ws_call({"id": 1, "type": "config/auth/delete", "user_id": user_id})
+        if not result.get("success"):
+            raise RuntimeError(f"Could not remove scenario user: {result}")
+
+
+@pytest.fixture
+def ha_scenario_page(ha_page, ha, ha_user_client, browser):
+    """Provide a page and API identities for a scenario."""
+    @contextmanager
+    def open_page(scenario):
+        identity = scenario.get("user", "admin")
+        if identity not in ("admin", "user"):
+            raise ValueError(f"Unknown scenario user: {identity!r}; expected 'admin' or 'user'")
+        def resolve(name):
+            if name == "admin":
+                return ha
+            if name == "user":
+                return ha_user_client()
+            raise ValueError(f"Unknown interaction user: {name!r}; expected 'admin' or 'user'")
+        scenario["_resolve_user"] = resolve
+        if identity == "admin":
+            try:
+                yield ha_page
+            finally:
+                scenario.pop("_resolve_user", None)
+            return
+        context = browser.new_context(viewport={"width": 1280, "height": 800}, ignore_https_errors=True)
+        try:
+            page = context.new_page()
+            inject_ha_token(page, ha.get_url(), resolve("user").get_token())
+            yield page
+        finally:
+            scenario.pop("_resolve_user", None)
+            context.close()
+    return open_page

@@ -54,7 +54,7 @@ _SCENARIO_MAP = {s["id"]: s for s in _ALL_SCENARIOS}
 def test_scenario(
     scenario_id: str,
     ha,
-    ha_page: Page,
+    ha_scenario_page,
     ha_url: str,
     ha_lovelace_url_path: str,
 ) -> None:
@@ -68,7 +68,7 @@ def test_scenario(
     scenario = _SCENARIO_MAP[scenario_id]
     theme = scenario.get("theme")
 
-    with fail_on_console_errors(ha_page, scenario):
+    with ha_scenario_page(scenario) as ha_page, fail_on_console_errors(ha_page, scenario):
         push_scenario(ha, ha_lovelace_url_path, scenario)
         if theme:
             set_theme(ha, theme)
