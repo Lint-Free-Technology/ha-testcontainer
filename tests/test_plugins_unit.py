@@ -196,3 +196,65 @@ class TestWwwDirCreation:
         download_lovelace_plugins(www_dir)
         resources = _read_resources(www_dir)
         assert "[]" in resources
+
+
+# ---------------------------------------------------------------------------
+# hosted release asset cache
+# ---------------------------------------------------------------------------
+
+
+class _StreamResponse:
+    def __init__(self, *, json_data: object | None = None, content: bytes = b"") -> None:
+        self._json_data = json_data
+        self._content = content
+
+    def raise_for_status(self) -> None:
+        pass
+
+    def json(self) -> object:
+        return self._json_data
+
+    def iter_content(self, chunk_size: int):
+        del chunk_size
+        yield self._content
+
+
+def test_hosted_plugin_reuses_checksum_verified_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cache_dir = tmp_path / "asset-cache"
+    monkeypatch.setenv("HA_RELEASE_ASSET_CACHE", str(cache_dir))
+    yaml_file = tmp_path / "plugins.yaml"
+    yaml_file.write_text("- repo: owner/repo\n  asset: card.js\n  filename: card.js\n")
+
+    download_calls = 0
+
+    def _fake_get(url: str, **_kwargs: object) -> _StreamResponse:
+        nonlocal download_calls
+        if url.endswith("/releases/latest"):
+            return _StreamResponse(
+                json_data={
+                    "tag_name": "v1.0.0",
+                    "assets": [
+                        {
+                            "name": "card.js",
+                            "browser_download_url": "https://github.com/owner/repo/card.js",
+                        }
+                    ],
+                }
+            )
+        if url.endswith("/card.js"):
+            download_calls += 1
+            if download_calls > 1:
+                raise AssertionError("asset download should have been served from cache")
+            return _StreamResponse(content=b"/* cached card */")
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr("ha_testcontainer.plugins.requests.get", _fake_get)
+
+    download_lovelace_plugins(_make_www(tmp_path), plugins_yaml=yaml_file)
+    second_www = tmp_path / "second-state" / "www"
+    download_lovelace_plugins(second_www, plugins_yaml=yaml_file)
+
+    assert download_calls == 1
+    assert (second_www / "card.js").read_bytes() == b"/* cached card */"

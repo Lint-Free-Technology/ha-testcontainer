@@ -54,6 +54,8 @@ from typing import Any
 import requests
 import yaml
 
+from ha_testcontainer.release_cache import cache_release_asset, get_cached_release_asset
+
 # ---------------------------------------------------------------------------
 # Plugin registry — loaded from plugins.yaml in the same directory
 # ---------------------------------------------------------------------------
@@ -207,13 +209,24 @@ def _download_plugin(www_dir: Path, plugin: dict[str, str]) -> None:
 
     release = _get_latest_release(repo)
     tag = release.get("tag_name", "unknown")
+    dest = www_dir / filename
+    cached = get_cached_release_asset(repo, tag, asset_name)
+    if cached is not None:
+        dest.write_bytes(cached)
+        print(f"[plugins] Reused cached {repo}@{tag} → {dest}", flush=True)
+        return
 
     asset_url = _find_asset_url(release, asset_name)
     if asset_url is None:
         asset_url = _find_raw_url(repo, tag, asset_name)
 
-    dest = www_dir / filename
     _stream_download(asset_url, dest)
+    payload = dest.read_bytes()
+    try:
+        cache_release_asset(repo, tag, asset_name, payload, source_url=asset_url)
+    except OSError as exc:
+        # A cache failure must not prevent the requested plugin being installed.
+        print(f"[plugins] Could not cache {repo}@{tag}: {exc}", flush=True)
     print(f"[plugins] Downloaded {repo}@{tag} → {dest}", flush=True)
 
 

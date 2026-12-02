@@ -11,6 +11,12 @@ import pytest
 from ha_testcontainer.integrations import install_integrations
 
 
+@pytest.fixture(autouse=True)
+def _isolated_release_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep mocked releases independent of other tests and the user's cache."""
+    monkeypatch.setenv("HA_RELEASE_ASSET_CACHE", str(tmp_path / "asset-cache"))
+
+
 def _make_release_zip(*component_names: str) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
@@ -104,3 +110,31 @@ def test_requires_domain_for_multi_component_release(
 
     with pytest.raises(ValueError, match="must include 'domain'"):
         install_integrations(cc_dir, integrations_yaml=integrations_yaml)
+
+
+def test_reuses_verified_cached_release_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    integrations_yaml = tmp_path / "integrations.yaml"
+    integrations_yaml.write_text("- repo: owner/repo\n")
+    archive = _make_release_zip("uix")
+    archive_downloads = 0
+
+    def _fake_get(url: str, **_kwargs):
+        nonlocal archive_downloads
+        if url.endswith("/releases/latest"):
+            return _FakeResponse(json_data={"tag_name": "v1.0.0"})
+        if url.endswith("/archive/refs/tags/v1.0.0.zip"):
+            archive_downloads += 1
+            if archive_downloads > 1:
+                raise AssertionError("archive download should have been served from cache")
+            return _FakeResponse(content=archive)
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr("ha_testcontainer.integrations.requests.get", _fake_get)
+
+    install_integrations(tmp_path / "first-components", integrations_yaml=integrations_yaml)
+    install_integrations(tmp_path / "second-components", integrations_yaml=integrations_yaml)
+
+    assert archive_downloads == 1
+    assert (tmp_path / "second-components" / "uix" / "manifest.json").exists()

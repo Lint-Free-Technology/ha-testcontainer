@@ -17,6 +17,8 @@ from pathlib import Path
 import requests
 import yaml
 
+from ha_testcontainer.release_cache import cache_release_asset, get_cached_release_asset
+
 _GITHUB_API = "https://api.github.com"
 _ARCHIVE_BASE = "https://github.com"
 _TIMEOUT = 30
@@ -48,8 +50,20 @@ def install_integrations(
         release = _get_release(repo, version)
         tag = release["tag_name"]
         archive_url = f"{_ARCHIVE_BASE}/{repo}/archive/refs/tags/{tag}.zip"
+        archive_asset = "source.zip"
+        archive = get_cached_release_asset(repo, tag, archive_asset)
+        if archive is None:
+            archive = _download_archive(archive_url, repo=repo, tag=tag)
+            try:
+                cache_release_asset(repo, tag, archive_asset, archive, source_url=archive_url)
+            except OSError as exc:
+                # Caching is optional; installation should still work on a
+                # read-only or otherwise unavailable cache filesystem.
+                print(f"[integrations] Could not cache {repo}@{tag}: {exc}", flush=True)
+        else:
+            print(f"[integrations] Reused cached {repo}@{tag}", flush=True)
         downloaded_components = _extract_custom_components(
-            archive_url,
+            archive,
             custom_components_dir,
             repo=repo,
             tag=tag,
@@ -137,13 +151,8 @@ def _get_release(repo: str, version: str | None) -> dict[str, object]:
     return data
 
 
-def _extract_custom_components(
-    archive_url: str,
-    custom_components_dir: Path,
-    *,
-    repo: str,
-    tag: str,
-) -> set[str]:
+def _download_archive(archive_url: str, *, repo: str, tag: str) -> bytes:
+    """Download an integration source archive and return its bytes."""
     try:
         resp = requests.get(archive_url, timeout=_ARCHIVE_TIMEOUT, headers=_github_headers())
         resp.raise_for_status()
@@ -151,9 +160,18 @@ def _extract_custom_components(
         raise RuntimeError(
             f"Failed to download integration archive for {repo}@{tag}: {exc}"
         ) from exc
+    return resp.content
 
+
+def _extract_custom_components(
+    archive: bytes,
+    custom_components_dir: Path,
+    *,
+    repo: str,
+    tag: str,
+) -> set[str]:
     component_names: set[str] = set()
-    with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
+    with zipfile.ZipFile(io.BytesIO(archive)) as zf:
         for name in zf.namelist():
             parts = name.split("/")
             if "custom_components" not in parts:
