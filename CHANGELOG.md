@@ -2,6 +2,18 @@
 
 <!-- version list -->
 
+## v2.13.0 (2026-12-02)
+
+### Features
+
+- Allow scenarios to run as a non-admin user
+  ([#32](https://github.com/Lint-Free-Technology/ha-testcontainer/pull/32),
+  [`e0553c4`](https://github.com/Lint-Free-Technology/ha-testcontainer/commit/e0553c46e44d44a470483c3e92d1d3cb0ed26aae))
+
+- Cache downloaded plugins and integrations
+  ([`07ebcb0`](https://github.com/Lint-Free-Technology/ha-testcontainer/commit/07ebcb06ba8e5d3eb1f617a72162d33d1ef67ba9))
+
+
 ## v2.12.0 (2026-10-03)
 
 ### Features
