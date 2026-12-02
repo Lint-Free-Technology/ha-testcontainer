@@ -1096,7 +1096,17 @@ def run_interactions(
     :func:`register_interaction_type`.
     """
     __tracebackhide__ = True
+    base_user = scenario.get("user", "admin")
+    if base_user not in ("admin", "user"):
+        raise ValueError(f"Unknown scenario user: {base_user!r}")
     for interaction in scenario.get(key, []):
+        identity = interaction.get("user", base_user)
+        if identity not in ("admin", "user"):
+            raise ValueError(f"Unknown interaction user: {identity!r}")
+        resolver = scenario.get("_resolve_user")
+        if resolver is None and identity != "admin":
+            raise ValueError("Non-admin interactions require ha_scenario_page")
+        step_ha = resolver(identity) if resolver is not None and ha is not None else ha
         itype = interaction["type"]
         if itype == "assert":
             _run_inline_assertions(page, interaction)
@@ -1115,21 +1125,21 @@ def run_interactions(
                     "ha_service interaction requires the ha container — "
                     "pass ha= to run_interactions()"
                 )
-            _call_ha_service(ha, interaction)
+            _call_ha_service(step_ha, interaction)
         elif itype == "device_registry_update":
             if ha is None:
                 raise ValueError(
                     "device_registry_update interaction requires the ha container — "
                     "pass ha= to run_interactions()"
                 )
-            _update_device_registry(ha, interaction)
+            _update_device_registry(step_ha, interaction)
         elif itype == "clear_demo_geo_locations":
             if ha is None:
                 raise ValueError(
                     "clear_demo_geo_locations interaction requires the ha container — "
                     "pass ha= to run_interactions()"
                 )
-            _clear_demo_geo_locations(ha)
+            _clear_demo_geo_locations(step_ha)
         elif itype == "dispatch_window_event":
             event = interaction["event"]
             settle_ms = interaction.get("settle_ms", 1000)
@@ -1152,7 +1162,7 @@ def run_interactions(
         elif itype in _BUILTIN_ASSERTION_TYPES or itype in _assertion_extensions:
             _run_assertion(page, interaction)
         elif itype in _interaction_extensions:
-            _interaction_extensions[itype](page, interaction, ha=ha)
+            _interaction_extensions[itype](page, interaction, ha=step_ha)
         else:
             raise ValueError(
                 f"Unknown interaction type: {itype!r}. "
@@ -1966,7 +1976,7 @@ def capture_doc_image(
     for doc_image in entries:
         # Run any per-entry interactions to advance the page to the desired state.
         if "interactions" in doc_image:
-            run_interactions(page, doc_image, ha=ha)
+            run_interactions(page, {**doc_image, "user": scenario.get("user", "admin"), "_resolve_user": scenario.get("_resolve_user")}, ha=ha)
 
         output_path = REPO_ROOT / doc_image["output"]
         pt, pr, pb, pl = _parse_padding(doc_image.get("padding", 0))
@@ -2308,7 +2318,7 @@ def capture_doc_animation(
         """Run a segment's optional interactions then capture its frames."""
         __tracebackhide__ = True
         if "interactions" in seg:
-            run_interactions(page, seg, ha=ha)
+            run_interactions(page, {**seg, "user": scenario.get("user", "admin"), "_resolve_user": scenario.get("_resolve_user")}, ha=ha)
         # Determine the effective cursor for this segment.  A "cursor" key on
         # the segment overrides the top-level cursor_type.  Setting it to
         # null (``cursor: none`` in YAML) or the string ``"none"`` explicitly
@@ -2360,7 +2370,7 @@ def capture_doc_animation(
         # Flat mode: optional pre-capture interactions then a single run of frames.
         frame_count: int = doc_animation.get("frames", 10)
         if "interactions" in doc_animation:
-            run_interactions(page, doc_animation, ha=ha)
+            run_interactions(page, {**doc_animation, "user": scenario.get("user", "admin"), "_resolve_user": scenario.get("_resolve_user")}, ha=ha)
         if cursor_type:
             _inject_cursor(page, cursor_type)
         for i in range(frame_count):

@@ -818,3 +818,26 @@ class TestDocAnimationMp4:
 
         with pytest.raises(RuntimeError, match="ffmpeg is required to capture MP4 animations"):
             sr.capture_doc_animation(page, scenario)
+
+
+def test_interactions_resolve_scenario_and_step_api_users():
+    """Backend steps inherit the scenario identity and can elevate individually."""
+    page = MagicMock()
+    admin = MagicMock()
+    user = MagicMock()
+    scenario = {
+        "user": "user",
+        "_resolve_user": {"admin": admin, "user": user}.__getitem__,
+        "setup": [
+            {"type": "ha_service", "domain": "light", "service": "turn_on"},
+            {"type": "ha_service", "domain": "frontend", "service": "set_theme", "user": "admin"},
+        ],
+    }
+    sr.run_interactions(page, scenario, ha=admin, key="setup")
+    user.api.assert_called_once_with("POST", "services/light/turn_on", json={})
+    admin.api.assert_called_once_with("POST", "services/frontend/set_theme", json={})
+
+
+def test_non_admin_requires_identity_resolver():
+    with pytest.raises(ValueError, match="ha_scenario_page"):
+        sr.run_interactions(MagicMock(), {"user": "user", "interactions": [{"type": "wait"}]})

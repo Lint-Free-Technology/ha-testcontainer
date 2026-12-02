@@ -272,6 +272,49 @@ points.
 
 ---
 
+## Scenario users
+
+Scenarios run as `admin` by default, preserving the behaviour of existing
+scenarios. Set `user: user` at the top level to open the dashboard in a
+separate browser context authenticated as a non-admin Home Assistant user.
+By default, the standard visual and documentation runners create a temporary
+account on demand and remove it at the end of the test session. To reuse an
+existing active non-admin account across runs, set both `HA_USER_USERNAME`
+(the Home Assistant login username) and `HA_USER_TOKEN` (its long-lived access
+token). The runner verifies that the token belongs to that username and that
+the account is non-admin; it never deletes the supplied account. Both values
+are required together. Dashboard configuration,
+theme setup and cleanup still use the admin account.
+
+API-backed setup, interaction, teardown, and documentation capture steps
+inherit the scenario user. Set `user: admin` or `user: user` on an individual
+step to override the identity used for its Home Assistant API calls, including
+calls made by custom interaction handlers. Browser actions and assertions
+always use the scenario's page; a step override does not switch browser users.
+
+```yaml
+user: user
+setup:
+  - type: ha_service
+    user: admin
+    domain: frontend
+    service: set_theme
+    data:
+      name: my_theme
+interactions:
+  - type: click
+    selector: my-card
+```
+
+Custom runners can use the `ha_scenario_page` fixture as a context manager
+around the existing navigation, interaction, assertion and capture calls.
+Existing runners that use `ha_page` and omit `user` continue to run as admin.
+The temporary account requires an admin token with permission to create users
+and the Home Assistant authentication provider, including in external mode.
+The supplied-account option requires the admin token to list users for identity
+verification. These environment variables are only needed when a scenario or
+step selects `user`.
+
 ## Interactions reference
 
 ### Inline assertions — verify intermediate states

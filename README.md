@@ -132,6 +132,7 @@ Configure the plugin with environment variables:
 | `HA_EXTRA_CONFIG_DIR` | _(none)_ | Directory merged on top of `HA_CONFIG_PATH` |
 | `HA_PLUGINS_YAML` | _(none)_ | Path to a `plugins.yaml` listing Lovelace plugins |
 | `HA_URL` + `HA_TOKEN` | _(none)_ | Connect to a pre-running HA instance instead of Docker |
+| `HA_USER_USERNAME` + `HA_USER_TOKEN` | _(none)_ | Reuse an existing non-admin HA user in visual and documentation scenarios |
 
 ### pytest fixture example (manual, without plugin)
 
