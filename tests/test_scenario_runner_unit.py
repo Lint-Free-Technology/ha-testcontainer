@@ -882,3 +882,13 @@ def test_websocket_request_defaults_to_success_and_requires_fields():
     interaction["expect"]["fields"] = {"result.missing": None}
     with pytest.raises(AssertionError, match="no field"):
         sr.run_interactions(MagicMock(), {"interactions": [interaction]}, ha=ha)
+
+
+def test_websocket_request_expected_failure_requires_error_code():
+    ha = MagicMock()
+    scenario = {"interactions": [{"type": "websocket_request",
+                                  "command": {"type": "example/action"},
+                                  "expect": {"success": False}}]}
+    with pytest.raises(ValueError, match="success: false requires a non-empty error_code"):
+        sr.run_interactions(MagicMock(), scenario, ha=ha)
+    ha._ws_call.assert_not_called()

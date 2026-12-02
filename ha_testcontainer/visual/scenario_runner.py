@@ -1199,6 +1199,8 @@ def _perform_websocket_request(ha: HATestContainer, interaction: dict[str, Any])
     if type(success) is not bool:
         raise ValueError("websocket_request expect.success must be a boolean")
     error_code = expected.get("error_code")
+    if not success and (not isinstance(error_code, str) or not error_code):
+        raise ValueError("websocket_request success: false requires a non-empty error_code")
     if "error_code" in expected and (success or not isinstance(error_code, str) or not error_code):
         raise ValueError("websocket_request error_code requires success: false and a non-empty code")
     fields = expected.get("fields", {})
